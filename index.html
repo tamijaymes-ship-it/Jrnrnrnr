@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Dark Light Viewer · VIIRS Night Lights Change Detection</title>
+    <!-- Leaflet CSS + JS -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <!-- Leaflet Split Control (custom) -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet-side-by-side@2.0.0/dist/leaflet-side-by-side.css" />
+    <script src="https://unpkg.com/leaflet-side-by-side@2.0.0/dist/leaflet-side-by-side.js"></script>
+    <!-- Earth Engine API -->
+    <script src="https://earthengine.googleapis.com/v1alpha/projects/earthengine-legacy/maps/ee-api.js"></script>
+    <!-- Chart.js -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+    <!-- Font Awesome -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0-beta3/css/all.min.css">
+    <!-- Custom CSS -->
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <div id="app">
+        <!-- Header -->
+        <header>
+            <h1><i class="fas fa-moon"></i> Dark Light Viewer <span>v3.1</span></h1>
+            <p>VIIRS Night Lights · Change Detection Tool</p>
+        </header>
+
+        <!-- Main container: sidebar + maps -->
+        <div class="main-container">
+            <!-- Sidebar Controls -->
+            <aside class="sidebar">
+                <div class="sidebar-content">
+                    <!-- Status / Info -->
+                    <div class="status-card" id="status">
+                        <i class="fas fa-spinner fa-pulse"></i> Initializing Earth Engine...
+                    </div>
+
+                    <!-- Auth Button (shown when not logged in) -->
+                    <button id="auth-button" class="btn btn-primary" style="display: none;">
+                        <i class="fas fa-sign-in-alt"></i> Sign in with Google
+                    </button>
+
+                    <!-- Main Action -->
+                    <button id="analyze-btn" class="btn btn-accent" disabled>
+                        <i class="fas fa-play"></i> ANALYZE THIS AREA
+                    </button>
+
+                    <!-- Time Period -->
+                    <div class="control-group">
+                        <label><i class="fas fa-calendar-alt"></i> Compare current lights to:</label>
+                        <select id="period-select" class="form-control">
+                            <option value="1m">1 month ago</option>
+                            <option value="1y" selected>1 year ago (recommended)</option>
+                            <option value="5y">5 years ago</option>
+                            <option value="10y">10 years ago</option>
+                        </select>
+                    </div>
+
+                    <!-- Advanced Toggle -->
+                    <button id="advanced-toggle" class="btn btn-outline">
+                        <i class="fas fa-cog"></i> Advanced settings
+                    </button>
+                    <div id="advanced-panel" class="advanced-panel hidden">
+                        <div class="control-group">
+                            <label>Detection threshold: <span id="threshold-value">30%</span></label>
+                            <input type="range" id="threshold-slider" min="10" max="70" value="30" step="5">
+                        </div>
+                        <div class="control-group">
+                            <label>Overlay opacity: <span id="opacity-value">85%</span></label>
+                            <input type="range" id="opacity-slider" min="0.1" max="1.0" value="0.85" step="0.05">
+                        </div>
+                        <div class="control-group">
+                            <label><i class="far fa-calendar-check"></i> Custom baseline date</label>
+                            <button id="custom-date-toggle" class="btn btn-small btn-outline">
+                                <i class="far fa-square"></i> Use custom date
+                            </button>
+                            <div id="custom-date-panel" class="hidden">
+                                <select id="custom-year" class="form-control small"></select>
+                                <select id="custom-month" class="form-control small">
+                                    <option value="01">January</option><option value="02">February</option>
+                                    <option value="03">March</option><option value="04">April</option>
+                                    <option value="05">May</option><option value="06">June</option>
+                                    <option value="07">July</option><option value="08">August</option>
+                                    <option value="09">September</option><option value="10">October</option>
+                                    <option value="11">November</option><option value="12">December</option>
+                                </select>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Preset Locations -->
+                    <div class="control-group">
+                        <label><i class="fas fa-map-marker-alt"></i> Investigate a location:</label>
+                        <select id="preset-select" class="form-control">
+                            <option value="">— Select a story location —</option>
+                            <option value="gaza">Gaza Strip — Conflict since Oct 2023</option>
+                            <option value="mariupol">Mariupol — Russian invasion impact</option>
+                            <option value="kharkiv">Kharkiv — Frontline urban area</option>
+                            <option value="lahaina">Lahaina, Hawaii — 2023 wildfire</option>
+                            <option value="egypt">Egypt's New Administrative Capital</option>
+                            <option value="addis">Addis Ababa — African urbanization</option>
+                            <option value="luttelgeest">Luttelgeest — LED transition</option>
+                        </select>
+                    </div>
+
+                    <!-- View Mode -->
+                    <div class="control-group">
+                        <label><i class="fas fa-eye"></i> View mode:</label>
+                        <select id="view-select" class="form-control">
+                            <option value="pct">📊 Percentage Change</option>
+                            <option value="abs">📈 Absolute Change</option>
+                            <option value="nodes">📍 Detected Change Nodes</option>
+                            <option value="current">🌃 Current Lights</option>
+                            <option value="baseline">🌃 Baseline Lights</option>
+                            <option value="rgb">🎨 Temporal RGB Composite</option>
+                        </select>
+                    </div>
+
+                    <!-- Action Buttons -->
+                    <button id="detect-nodes-btn" class="btn btn-secondary" disabled>
+                        <i class="fas fa-project-diagram"></i> Detect Change Nodes
+                    </button>
+                    <button id="export-btn" class="btn btn-secondary" disabled>
+                        <i class="fas fa-download"></i> Export Nodes (GeoJSON)
+                    </button>
+
+                    <!-- Results Summary Panel -->
+                    <div id="results-panel" class="results-panel hidden">
+                        <h4><i class="fas fa-chart-bar"></i> Results</h4>
+                        <div id="results-content"></div>
+                    </div>
+
+                    <!-- Interpretation Guide (collapsible) -->
+                    <div class="guide">
+                        <button id="guide-toggle" class="btn btn-outline small">
+                            <i class="fas fa-question-circle"></i> Interpretation Guide
+                        </button>
+                        <div id="guide-content" class="hidden">
+                            <!-- Filled via JS -->
+                        </div>
+                    </div>
+
+                    <!-- Citation -->
+                    <div class="citation">
+                        <p><i class="fas fa-quote-right"></i> Data: VIIRS DNB (NOAA/EOG) · Tool: Dark Light Viewer v3.1</p>
+                    </div>
+                </div>
+            </aside>
+
+            <!-- Map Container: split view -->
+            <div class="map-container">
+                <div id="left-map" class="map"></div>
+                <div id="right-map" class="map"></div>
+                <div id="split-handle" class="split-handle"></div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Chart popup (hidden by default) -->
+    <div id="chart-popup" class="chart-popup hidden">
+        <div class="chart-popup-header">
+            <span>Time Series at Click Location</span>
+            <button id="close-chart"><i class="fas fa-times"></i></button>
+        </div>
+        <canvas id="timeChart" width="400" height="250"></canvas>
+    </div>
+
+    <!-- Loading overlay -->
+    <div id="loading-overlay" class="loading-overlay hidden">
+        <div class="spinner"></div>
+        <p>Processing... This may take a moment.</p>
+    </div>
+
+    <!-- Custom JS -->
+    <script src="script.js"></script>
+</body>
+</html>
